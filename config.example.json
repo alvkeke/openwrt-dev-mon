@@ -1,0 +1,9 @@
+{
+  "ha_url": "http://<ha_ip>:8123",
+  "webhook_id": "换成你的_webhook_id",
+  "check_interval": 120,
+  "devices": [
+    { "name": "phone", "mac": "aa:bb:cc:dd:ee:ff" },
+    { "name": "watch", "mac": "11:22:33:44:55:66" }
+  ]
+}
