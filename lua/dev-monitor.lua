@@ -54,11 +54,16 @@ local function load_config(path)
 
     devices = {}
     for _, d in ipairs(c.devices or {}) do
-        local mac = tostring(d.mac or ""):lower()
-        if mac:match(MAC_PAT) then
-            devices[#devices + 1] = { name = tostring(d.name or "device"), mac = mac }
+        -- "enabled": false → 临时停用，不必删配置
+        if d.enabled == false then
+            log("skip disabled device: %s", tostring(d.name or d.mac))
         else
-            log("skip invalid mac: %s", tostring(d.mac))
+            local mac = tostring(d.mac or ""):lower()
+            if mac:match(MAC_PAT) then
+                devices[#devices + 1] = { name = tostring(d.name or "device"), mac = mac }
+            else
+                log("skip invalid mac: %s", tostring(d.mac))
+            end
         end
     end
     if #devices == 0 then error("配置里没有一个合法的 mac") end

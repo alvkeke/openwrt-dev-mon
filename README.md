@@ -37,6 +37,7 @@
 - `ifaces`：（Lua 版可选）要查的 hostapd 对象，如 `["hostapd.wl0-ap0"]`；不写就自动 `ubus list 'hostapd.*'`
 - `devices[].name`：会原样出现在 webhook 的 `device` 字段里，用来在 HA 里区分是谁
 - `devices[].mac`：小写，Wi-Fi MAC（不是蓝牙 MAC）
+- `devices[].enabled`：（可选）写 `false` 就临时停用这台，不用删掉整条配置；日志会记一行 `skip disabled device`
 
 ## 部署
 
