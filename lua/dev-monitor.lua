@@ -1,25 +1,26 @@
 #!/usr/bin/lua
 -- ============================================================
--- dev-monitor.lua —— 监听路由器 Wi-Fi 关联列表，把设备上下线推给 HA webhook
+-- dev-monitor.lua —— 监听路由器 Wi-Fi 关联变化，把设备上下线推给 HA webhook
+--
+-- 模式：订阅 hostapd.* 事件（uloop），事件来了立刻对账，另有定期兜底对账
 --
 -- 配置：/etc/dev-monitor/config.json（可用 $1 覆盖）
 -- 日志：/tmp/dev-monitor.log
--- 启动：lua /usr/bin/dev-monitor.lua /etc/dev-monitor/config.json
---
--- 依赖：lua5.1、libubus-lua、luci-lua-runtime（luci.jsonc）、nixio
--- 用的是轮询：ubus call 走本地 socket，一次几毫秒，2 秒一轮足够轻
+-- 依赖：lua5.1、libubus-lua(ubus)、libubox-lua(uloop)、luci-lua-runtime(luci.jsonc)、nixio
 -- ============================================================
 
 local ubus  = require "ubus"
 local jsonc = require "luci.jsonc"
 local nixio = require "nixio"
 local fs    = require "nixio.fs"
+local uloop = require "uloop"
 
 local CONF      = arg[1] or "/etc/dev-monitor/config.json"
 local LOG_FILE  = "/tmp/dev-monitor.log"
 local STATE_DIR = "/tmp/dev-monitor"
 local LOG_MAX   = 256 * 1024
 local MAC_PAT   = "^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$"
+local DEBOUNCE  = 600 -- 事件防抖（毫秒），连续变化合并成一次对账
 
 fs.mkdirr(STATE_DIR)
 
@@ -49,7 +50,7 @@ local function load_config(path)
     if not c.ha_url or not c.webhook_id then error("配置缺 ha_url / webhook_id") end
     if not tostring(c.ha_url):match("^http://") then error("只支持 http://（路由上没有 TLS 库）") end
     cfg = c
-    cfg.check_interval = tonumber(c.check_interval) or 2
+    cfg.check_interval = tonumber(c.check_interval) or 120
 
     devices = {}
     for _, d in ipairs(c.devices or {}) do
@@ -174,14 +175,42 @@ local function sync_all()
     end
 end
 
--- ---------- 主循环 ----------
+local function safe_sync(why)
+    local ok, err = pcall(sync_all)
+    if not ok then log("sync error (%s): %s", tostring(why), tostring(err)) end
+end
+
+-- ---------- 主流程 ----------
 load_config(CONF)
 log("start lua, ifaces=[%s], %d device(s), interval=%ss",
     table.concat(ifaces, " "), #devices, tostring(cfg.check_interval))
-sync_all()
+safe_sync("startup")
 
-while true do
-    nixio.sleep(cfg.check_interval)
-    local ok, err = pcall(sync_all)
-    if not ok then log("sync error: %s", tostring(err)) end
+uloop.init()
+
+-- 兜底：定期全量对账
+uloop.interval(function() safe_sync("timer") end, cfg.check_interval * 1000)
+
+-- 事件订阅 + 防抖：一串事件只对账一次
+local pending = false
+local function on_event()
+    if pending then return end
+    pending = true
+    uloop.timer(function()
+        pending = false
+        safe_sync("event")
+    end, DEBOUNCE)
 end
+
+local c = get_conn()
+if not c then
+    log("FATAL ubus 连不上")
+    os.exit(1)
+end
+c:subscribe("hostapd.*", { notify = function(msg, name) on_event() end })
+
+log("entering uloop")
+uloop.run()
+log("uloop exited, restart in 10s")
+nixio.sleep(10)
+os.exit(1) -- 交给 procd 重启

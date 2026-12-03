@@ -8,14 +8,14 @@
 |---|---|---|
 | `shell/dev-monitor.sh` | `/usr/bin/dev-monitor.sh` | Shell 版主脚本，事件驱动，`chmod +x` |
 | `shell/init.d/dev-monitor` | `/etc/init.d/dev-monitor` | Shell 版的 procd 服务 |
-| `lua/dev-monitor.lua` | `/usr/bin/dev-monitor.lua` | Lua 版主脚本，轮询 2 秒 |
+| `lua/dev-monitor.lua` | `/usr/bin/dev-monitor.lua` | Lua 版主脚本，订阅 hostapd 事件（没有 uloop 时自动轮询） |
 | `lua/init.d/dev-monitor-lua` | `/etc/init.d/dev-monitor-lua` | Lua 版的 procd 服务 |
 | `config.example.json` | `/etc/dev-monitor/config.json` | 两个版本共用 |
 
 ## 两个版本怎么选
 
 - **Shell 版**：零依赖，走 `ubus subscribe` 事件，响应最快；逻辑绕，进程管理靠 shell
-- **Lua 版**：轮询 `ubus call get_clients`（一次几毫秒），代码短、JSON 和状态都干净；需要 `lua`、`libubus-lua`、`luci-lua-runtime`、`nixio`（LuCI 机器一般都有）
+- **Lua 版**：同样订阅 `ubus` 事件（靠 `uloop`），代码短、JSON 干净；需要 `lua`、`libubus-lua`、`libubox-lua`、`luci-lua-runtime`、`nixio`（LuCI 机器一般都有）
 
 两个版本的配置、webhook 格式、HA 侧自动化完全一样，可以随时换。
 
@@ -33,7 +33,7 @@
 }
 ```
 
-- `check_interval`：对账间隔（秒）。Shell 版默认 120（事件为主），Lua 版默认 2（纯轮询）
+- `check_interval`：兜底对账间隔（秒），默认 120。事件为主，这个只是防止漏事件
 - `ifaces`：（Lua 版可选）要查的 hostapd 对象，如 `["hostapd.wl0-ap0"]`；不写就自动 `ubus list 'hostapd.*'`
 - `devices[].name`：会原样出现在 webhook 的 `device` 字段里，用来在 HA 里区分是谁
 - `devices[].mac`：小写，Wi-Fi MAC（不是蓝牙 MAC）
