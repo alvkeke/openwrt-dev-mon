@@ -137,12 +137,20 @@ local function mac_online(mac)
     for _, iface in ipairs(ifaces) do
         local ok, res = pcall(c.call, c, iface, "get_clients", {})
         if not ok or res == nil then
+            log("ubus call failed: %s", tostring(iface))
             conn = nil -- 连接坏了，下一轮重连，状态判为未知不推送
             return nil
         end
         if type(res) == "table" and type(res.clients) == "table" then
-            for _, cl in ipairs(res.clients) do
-                if type(cl.mac) == "string" and cl.mac:lower() == mac then
+            -- clients 可能是数组（[1]={mac=...}）也可能是以 MAC 为 key 的对象
+            for k, v in pairs(res.clients) do
+                local m
+                if type(v) == "table" and type(v.mac) == "string" then
+                    m = v.mac
+                elseif type(k) == "string" then
+                    m = k
+                end
+                if m and m:lower() == mac then
                     return true
                 end
             end
@@ -176,6 +184,8 @@ local function sync_all()
                 log("state %s: %s -> %s", d.name, old or "none", new)
                 push(d.name, d.mac, new)
             end
+        else
+            log("state unknown: %s (ubus 查询失败，本轮不推)", d.name)
         end
     end
 end
@@ -193,8 +203,12 @@ safe_sync("startup")
 
 uloop.init()
 
--- 兜底：定期全量对账
-uloop.interval(function() safe_sync("timer") end, cfg.check_interval * 1000)
+-- 兜底：定期全量对账。这个版本的 uloop 没有 interval，用一次性 timer 自己续期
+local poll_timer
+poll_timer = uloop.timer(function()
+    safe_sync("timer")
+    poll_timer:set(cfg.check_interval * 1000)
+end, cfg.check_interval * 1000)
 
 -- 事件订阅 + 防抖：一串事件只对账一次
 local pending = false
